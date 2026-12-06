@@ -2,7 +2,12 @@
 #   docker build -f backend/Dockerfile.base -t videonest-backend-base:latest backend
 # 之后每次部署都用 Dockerfile.jar 在这一层之上只 COPY 一个 jar（秒级完成）。
 # 改了 Java 版本或 ffmpeg 版本时才需要重建（先 docker rmi videonest-backend-base:latest）。
-FROM eclipse-temurin:21-jre-alpine
+#
+# JRE 版本必须钉死，不用浮动 tag（21-jre-alpine / 21.0.13-jre-alpine 都会随上游漂）。
+# 2026-11 的教训：浮动 tag 让人看不出线上跑的是 21.0.13+9，落后了一个紧急 CSPU。
+#   当前：Temurin 21.0.13.1+2（2026-11-17，修 java4shell / CVE-2026-114938）
+#   升级时只改这一行 + 把 tag 改成对应版本，并在服务器上重建 base。
+FROM eclipse-temurin:21.0.13.1_2-jre-alpine
 
 # apk 走阿里云镜像：ffmpeg 及其依赖解包后约 130MB，官方源在国内很慢
 RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
