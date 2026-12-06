@@ -249,8 +249,12 @@ public class VideoDiscoveryServiceImpl implements VideoDiscoveryService {
         response.setCoverUrl(minioService.getAccessUrl(response.getCoverUrl()));
         response.setVideoUrl(minioService.getAccessUrl(response.getVideoUrl()));
         response.setVideo480pUrl(minioService.getAccessUrl(response.getVideo480pUrl()));
-        response.setVideo720pUrl(minioService.getAccessUrl(response.getVideo720pUrl()));
-        response.setVideo1080pUrl(minioService.getAccessUrl(response.getVideo1080pUrl()));
+        // 1080P 档已停生成且详情查询不再取这两列，所以兜底只有两级：
+        // 有 720 用 720，没有就回退原始文件 videoUrl（一定存在，保证老视频仍可播放）。
+        String video720ObjectName = StringUtils.hasText(response.getVideo720pUrl())
+                ? response.getVideo720pUrl()
+                : response.getVideoUrl();
+        response.setVideo720pUrl(minioService.getAccessUrl(video720ObjectName));
         return response;
     }
 
@@ -493,11 +497,7 @@ public class VideoDiscoveryServiceImpl implements VideoDiscoveryService {
             videoDetail.setVideo720pSizeBytes(getObjectSizeSafely(video720pObjectName));
             changed = changed || videoDetail.getVideo720pSizeBytes() != null;
         }
-        if (videoDetail.getVideo1080pSizeBytes() == null
-                && StringUtils.hasText(videoDetail.getVideo1080pUrl())) {
-            videoDetail.setVideo1080pSizeBytes(getObjectSizeSafely(videoDetail.getVideo1080pUrl()));
-            changed = changed || videoDetail.getVideo1080pSizeBytes() != null;
-        }
+        // 1080P 档已停生成，不再为它补 MinIO 文件大小；字段保留只为兼容旧缓存。
         return changed;
     }
 

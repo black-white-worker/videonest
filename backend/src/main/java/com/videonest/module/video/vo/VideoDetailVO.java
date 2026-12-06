@@ -26,12 +26,17 @@ public class VideoDetailVO {
 
     private String video720pUrl;
 
+    /**
+     * 已下线：新投稿不再生成 1080P，字段保留只为兼容 Redis 旧缓存与回滚。
+     * 详情查询已不再 select 该列，正常返回恒为 null。
+     */
     private String video1080pUrl;
 
     private Long video480pSizeBytes;
 
     private Long video720pSizeBytes;
 
+    /** 已下线：同上，保留仅为兼容旧缓存与回滚。 */
     private Long video1080pSizeBytes;
 
     private Integer duration;

@@ -66,6 +66,10 @@ public class Video {
     @TableField("video_720p_url")
     private String video720pUrl;
 
+    /**
+     * 已下线：新投稿不再生成 1080P。字段与数据库列保留，用于历史对象清理和回滚，
+     * 新写入恒为 null。
+     */
     @TableField("video_1080p_url")
     private String video1080pUrl;
 

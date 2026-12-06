@@ -247,7 +247,7 @@ if ($LASTEXITCODE -eq 3) {
 }
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""
-    Write-Host "Server rebuild failed. Most common cause: the shared middleware (lp-infra) is not running," -ForegroundColor Red
+    Write-Host "Server rebuild failed. Most common cause: the shared middleware (/opt/apps/infra) is not running," -ForegroundColor Red
     Write-Host "so vn-backend cannot resolve 'mysql' and the health check fails." -ForegroundColor Red
     Write-Host "Start it first, then re-run with -SkipBuild -SkipUpload:" -ForegroundColor Yellow
     Write-Host "  ssh $Target 'cd /opt/apps/learningplatform/deploy/server && ./deploy.sh infra'" -ForegroundColor Yellow

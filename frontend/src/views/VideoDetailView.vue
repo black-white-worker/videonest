@@ -26,7 +26,7 @@ const router = useRouter()
 const loading = ref(true)
 const video = ref<VideoDetail | null>(null)
 const player = ref<HTMLVideoElement | null>(null)
-const selectedQuality = ref<'480p' | '720p' | '1080p'>('480p')
+const selectedQuality = ref<'480p' | '720p'>('480p')
 const playbackMediaInfo = ref<{
   width: number
   height: number
@@ -75,12 +75,6 @@ const qualityOptions = computed(() => {
       value: '720p' as const,
       url: video.value.video720pUrl || video.value.videoUrl,
       sizeBytes: video.value.video720pSizeBytes
-    },
-    {
-      label: '1080P',
-      value: '1080p' as const,
-      url: video.value.video1080pUrl,
-      sizeBytes: video.value.video1080pSizeBytes
     }
   ]
 })

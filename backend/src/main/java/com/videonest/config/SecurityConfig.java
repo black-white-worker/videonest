@@ -5,6 +5,8 @@ import com.videonest.security.JwtProperties;
 import com.videonest.security.RestAccessDeniedHandler;
 import com.videonest.security.RestAuthenticationEntryPoint;
 import com.videonest.security.AuthEndpointRateLimitFilter;
+import com.videonest.security.InteractionRateLimitFilter;
+import com.videonest.security.InteractionRateLimitProperties;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -40,7 +42,7 @@ import java.util.List;
 @Configuration//开启 web 安全拦截
 @EnableWebSecurity//支持方法上权限注解 @PreAuthorize("hasRole('ADMIN')")
 @EnableMethodSecurity//读取 yml 中的 jwt 秘钥、过期时间
-@EnableConfigurationProperties(JwtProperties.class)//配置类
+@EnableConfigurationProperties({JwtProperties.class, InteractionRateLimitProperties.class})//配置类
 public class SecurityConfig {
 
     // 自定义JWT校验过滤器，构造注入
@@ -49,17 +51,20 @@ public class SecurityConfig {
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
     private final AuthEndpointRateLimitFilter authEndpointRateLimitFilter;
+    private final InteractionRateLimitFilter interactionRateLimitFilter;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
-            AuthEndpointRateLimitFilter authEndpointRateLimitFilter
+            AuthEndpointRateLimitFilter authEndpointRateLimitFilter,
+            InteractionRateLimitFilter interactionRateLimitFilter
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
         this.authEndpointRateLimitFilter = authEndpointRateLimitFilter;
+        this.interactionRateLimitFilter = interactionRateLimitFilter;
     }
 
     /**
@@ -151,6 +156,12 @@ public class SecurityConfig {
                 )
                 .addFilterBefore(
                         authEndpointRateLimitFilter,
+                        JwtAuthenticationFilter.class
+                )
+                // 点赞/收藏限流需要当前用户，必须排在 JWT 解析之后；
+                // 放在这里而不是 Controller 里，是为了在进入业务和连接池之前就快速失败。
+                .addFilterAfter(
+                        interactionRateLimitFilter,
                         JwtAuthenticationFilter.class
                 );
 

@@ -26,11 +26,16 @@ import java.util.concurrent.atomic.AtomicLong;
 public class InfrastructureMetricsCollector {
 
     private static final List<String> MYSQL_METRICS = List.of(
-            "threads_connected", "threads_running", "slow_queries", "queries"
+            "threads_connected", "threads_running", "slow_queries", "queries",
+            // 行锁是写路径的核心瓶颈信号：performance_schema 关闭时只能拿累计值，
+            // 看趋势要按两次采样的差值算，不能直接看绝对值。
+            "innodb_row_lock_waits", "innodb_row_lock_time_avg"
     );
     private static final List<String> REDIS_METRICS = List.of(
             "connected_clients", "blocked_clients", "used_memory",
-            "keyspace_hits", "keyspace_misses", "instantaneous_ops_per_sec"
+            "keyspace_hits", "keyspace_misses", "instantaneous_ops_per_sec",
+            // 48 MB + allkeys-lru 的共享 Redis 上，淘汰次数比命令 P99 更值得先盯。
+            "evicted_keys"
     );
 
     private final JdbcTemplate jdbcTemplate;
@@ -78,7 +83,8 @@ public class InfrastructureMetricsCollector {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                     SHOW GLOBAL STATUS
                     WHERE Variable_name IN (
-                      'Threads_connected', 'Threads_running', 'Slow_queries', 'Queries'
+                      'Threads_connected', 'Threads_running', 'Slow_queries', 'Queries',
+                      'Innodb_row_lock_waits', 'Innodb_row_lock_time_avg'
                     )
                     """);
             for (Map<String, Object> row : rows) {

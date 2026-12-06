@@ -62,6 +62,9 @@ class AdminEndpointSecurityTest {
     @MockitoBean
     private AuthEndpointRateLimitFilter authEndpointRateLimitFilter;
 
+    @MockitoBean
+    private InteractionRateLimitFilter interactionRateLimitFilter;
+
     @MockitoBean private VideoMapper videoMapper;
     @MockitoBean private VideoCategoryMapper videoCategoryMapper;
     @MockitoBean private SysUserMapper sysUserMapper;
@@ -88,6 +91,11 @@ class AdminEndpointSecurityTest {
             chain.doFilter(invocation.getArgument(0), invocation.getArgument(1));
             return null;
         }).when(authEndpointRateLimitFilter).doFilter(any(), any(), any());
+        doAnswer(invocation -> {
+            FilterChain chain = invocation.getArgument(2);
+            chain.doFilter(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(interactionRateLimitFilter).doFilter(any(), any(), any());
     }
 
     @Test

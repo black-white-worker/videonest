@@ -139,6 +139,26 @@
     </update>
 
     <!--
+    功能：批量增加/减少视频点赞数，供 Redis 增量异步刷库使用
+    参数deltas：key=videoId，value=本次要落库的增量（可正可负）
+    GREATEST 保证并发扣减不会把计数打成负数
+    -->
+    <update id="increaseLikeCounts">
+        UPDATE video
+        SET like_count = GREATEST(like_count + CASE id
+        <foreach collection="deltas" index="videoId" item="delta">
+            WHEN #{videoId} THEN #{delta}
+        </foreach>
+        ELSE 0
+        END, 0)
+        WHERE id IN
+        <foreach collection="deltas" index="videoId" item="delta"
+                 open="(" separator="," close=")">
+            #{videoId}
+        </foreach>
+    </update>
+
+    <!--
     功能：查询单个已发布视频详情
     返回VideoDetailVO，包含多清晰度视频地址、作者信息、分类信息
     过滤：必须已发布、未删除
@@ -164,10 +184,8 @@
         v.video_url AS videoUrl,
         v.video_480p_url AS video480pUrl,
         v.video_720p_url AS video720pUrl,
-        v.video_1080p_url AS video1080pUrl,
         v.video_480p_size_bytes AS video480pSizeBytes,
         v.video_720p_size_bytes AS video720pSizeBytes,
-        v.video_1080p_size_bytes AS video1080pSizeBytes,
         v.duration,
         v.view_count AS viewCount,
         v.like_count AS likeCount,
@@ -784,6 +802,26 @@
         WHERE id = #{videoId}
         AND status = 'PUBLISHED'
         AND is_deleted = 0
+    </update>
+
+    <!-- 每日对账：按 id 游标分批取视频，避免一条全表子查询把 288 MiB 的 MySQL 打满 -->
+    <select id="selectVideoIdsForLikeReconcile" resultType="java.lang.Long">
+        SELECT id
+        FROM video
+        WHERE id &gt; #{afterId}
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
+
+    <!-- 每日对账：按点赞中间表重算单条视频计数；子查询在另一张表上，MySQL 允许 -->
+    <update id="reconcileLikeCount">
+        UPDATE video v
+        SET v.like_count = (
+            SELECT COUNT(*)
+            FROM video_like l
+            WHERE l.video_id = v.id
+        )
+        WHERE v.id = #{videoId}
     </update>
 
 </mapper>

@@ -5,7 +5,7 @@
 
 ## 当前布局
 
-- 共享中间件（MySQL / Redis(db1) / MinIO）由 lp-infra 提供，不在本项目 Compose 里。
+- 共享中间件（MySQL / Redis(db1) / MinIO）由 `/opt/apps/infra` 提供，不在本项目 Compose 里。
 - 本项目目录：服务器 `/opt/apps/videonest`，Compose 文件 `docker-compose.server.yml`，项目名 `vn-app`。
 - 三个容器：`vn-backend`、`vn-frontend`、`vn-rabbitmq`；对外端口 `8082`（`HTTP_PORT` 可改）。
 
@@ -32,7 +32,7 @@
 
 ## 服务器准备（一次性）
 
-0. **共享中间件必须先起来**。MySQL/Redis/MinIO 由 lp-infra 提供，不在本项目的 Compose 里。
+0. **共享中间件必须先起来**。MySQL/Redis/MinIO 由 `/opt/apps/infra` 提供，不在本项目的 Compose 里。
    没起的话 `vn-backend` 会报 `UnknownHostException: mysql`，健康检查失败，
    `docker compose up` 会以 `dependency failed to start` 中止：
 
@@ -41,12 +41,12 @@
    ```
 
    确认方式：`docker ps --format '{{.Names}}' | grep infra-mysql`。
-   首次启动会创建 `lp-infra` 数据卷并执行 `init/mysql/01-databases.sql`（建 `videonest` 空库），
+   首次启动会创建 `infra` 数据卷并执行 `init/mysql/01-databases.sql`（建 `videonest` 空库），
    Flyway 随后自动建表；**旧服务器上的业务数据不会自动过来，需要自行导入 dump**。
 
 1. Docker Engine + Compose v2，且当前 SSH 用户能直接执行 `docker`（不用 sudo）。
 2. `/opt/apps/videonest/.env.prod` 必须存在，部署脚本不会上传它。
-   其中 `MYSQL_ROOT_PASSWORD` 必须与 lp-infra 的 `.env` 一致（当前两台配置一致）。
+   其中 `MYSQL_ROOT_PASSWORD` 必须与 infra 的 `.env` 一致（当前两台配置一致）。
 3. 预热基础镜像（可选但强烈建议，避免首次构建现拉）：
 
    ```bash
@@ -117,7 +117,7 @@ Flyway 在应用启动时自动迁移，不需要手工执行 `sql/` 里的脚�
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | `dependency failed to start: container vn-backend is unhealthy` | 共享中间件没起，后端 `UnknownHostException: mysql`。执行 `cd /opt/apps/learningplatform/deploy/server && ./deploy.sh infra`，再用 `-SkipBuild -SkipUpload` 重跑部署。 |
-| `./deploy.sh infra` 报 `network lp-shared was found but has incorrect label com.docker.compose.network` | 这台机器上的 `lp-shared` 是手工建的、没有 compose 标签。先停应用容器：`cd /opt/apps/videonest && docker compose -f docker-compose.server.yml --env-file .env.prod stop vn-backend vn-frontend`，再 `docker network rm lp-shared`，然后重跑 `./deploy.sh infra`。 |
+| `./deploy.sh infra` 报 `network infra-shared was found but has incorrect label com.docker.compose.network` | 这台机器上的 `infra-shared` 是手工建的、没有 compose 标签。先停应用容器：`cd /opt/apps/videonest && docker compose -f docker-compose.server.yml --env-file .env.prod stop vn-backend vn-frontend`，再 `docker network rm infra-shared`，然后重跑 `./deploy.sh infra`。 |
 | 后端起来了但页面空的 | 这是首次初始化的空库。旧的业务数据不会自动迁移，需要把旧库 dump 导入 `videonest` 库后重启后端。 |
 | 页面能浏览，但注册/登录/上传等 POST 返回 403 `Invalid CORS request` | 后端 `app.cors.allowed-origins` 不含站点 Origin。Compose 已用 `CORS_ALLOWED_ORIGINS=…,${PUBLIC_SITE_URL}` 注入；换域名或 IP 时改 `.env.prod` 的 `PUBLIC_SITE_URL`（或显式设 `CORS_ALLOWED_ORIGINS`），再重建后端即可。 |
 | `up -d` 报 `port is already allocated` | 8082 被别的进程占用，改 `.env.prod` 里的 `HTTP_PORT`。 |

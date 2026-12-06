@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,7 +132,8 @@ public class VideoProcessMessageConsumer {
 
             Path video480 = workDir.resolve("480p.mp4");
             Path video720 = workDir.resolve("720p.mp4");
-            Path video1080 = workDir.resolve("1080p.mp4");
+            // 1080P 档已下线：三档软编在 2 核机器上占掉大部分转码墙钟时间，
+            // 新投稿只生成 480P / 720P；数据库字段与历史对象保留，便于回滚与清理。
             Path coverSource = workDir.resolve("cover-source.jpg");
             Path coverList = workDir.resolve("cover-list-400.jpg");
             Path coverDetail = workDir.resolve("cover-detail-1080.jpg");
@@ -151,13 +153,7 @@ public class VideoProcessMessageConsumer {
                     video720,
                     new TranscodeProfile(720, 23, "2500k", "5000k", "128k")
             );
-            // FFmpeg转码生成1080P视频
-            transcode(
-                    source,
-                    video1080,
-                    new TranscodeProfile(1080, 21, "5000k", "10000k", "160k")
-            );
-            // 准备封面源文件：优先用户上传封面，没有则从视频截取一帧
+            // 封面源文件：优先用户上传封面，没有则从视频截取一帧
             prepareCoverSource(source, video, coverSource);
             // 生成列表页封面缩略图
             generateCoverVariant(
@@ -171,7 +167,6 @@ public class VideoProcessMessageConsumer {
             String basePath = "processed/" + video.getId();
             String video480Name = basePath + "/480p.mp4";
             String video720Name = basePath + "/720p.mp4";
-            String video1080Name = basePath + "/1080p.mp4";
             String coverBasePath = "cover/processed/" + video.getId();
             String coverListName = coverBasePath + "/list-400.jpg";
             String coverDetailName = coverBasePath + "/detail-1080.jpg";
@@ -182,20 +177,17 @@ public class VideoProcessMessageConsumer {
             // 将本地转码完成的文件上传MinIO对象存储
             minioService.uploadFile(video480, video480Name, "video/mp4");
             minioService.uploadFile(video720, video720Name, "video/mp4");
-            minioService.uploadFile(video1080, video1080Name, "video/mp4");
             minioService.uploadFile(coverList, coverListName, "image/jpeg");
             minioService.uploadFile(coverDetail, coverDetailName, "image/jpeg");
 
             lock.ensureHeld();
             video.setVideo480pUrl(video480Name);
             video.setVideo720pUrl(video720Name);
-            video.setVideo1080pUrl(video1080Name);
             video.setVideoUrl(video720Name);
-            // 从本地转码文件直接读取大小，避免用户首次访问详情页时3次 MinIO 网络调用
+            // 从本地转码文件直接读取大小，避免用户首次访问详情页时多次 MinIO 网络调用
             try {
                 video.setVideo480pSizeBytes(Files.size(video480));
                 video.setVideo720pSizeBytes(Files.size(video720));
-                video.setVideo1080pSizeBytes(Files.size(video1080));
             } catch (IOException e) {
                 log.warn("读取转码文件大小失败，videoId={}", event.videoId(), e);
             }
@@ -276,8 +268,10 @@ public class VideoProcessMessageConsumer {
                         + "\\,ih)/2)*2",
                 "-map", "0:v:0", "-map", "0:a?",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-threads", "2",
-                "-preset", "medium",
+                // 2 核机器上单条转码最多用一个编码线程，把另一个核留给 Web 与 MySQL；
+                // veryfast 换一点压缩率，换明显更短的墙钟时间。
+                "-threads", "1",
+                "-preset", "veryfast",
                 "-crf", Integer.toString(profile.crf()),
                 "-maxrate", profile.maxRate(),
                 "-bufsize", profile.bufferSize(),
@@ -460,18 +454,38 @@ public class VideoProcessMessageConsumer {
         }
     }
 
+    /** Linux 容器内优先用 nice 降低 ffmpeg 调度优先级；Windows 本地开发没有 nice。 */
+    private static final boolean NICE_AVAILABLE =
+            Files.isExecutable(Path.of("/usr/bin/nice"))
+                    || Files.isExecutable(Path.of("/bin/nice"));
+
+    private List<String> withNice(List<String> command) {
+        if (!NICE_AVAILABLE) {
+            return command;
+        }
+        List<String> prefixed = new ArrayList<>(command.size() + 3);
+        prefixed.add("nice");
+        prefixed.add("-n");
+        prefixed.add("10");
+        prefixed.addAll(command);
+        return prefixed;
+    }
+
     /**
      * 执行FFmpeg外部进程命令，捕获输出日志，处理超时、异常退出
      * @param command ffmpeg完整命令参数集合
      */
     private void runFfmpeg(List<String> command)
             throws IOException, InterruptedException {
+        // 容器内用 nice 降低 ffmpeg 调度优先级，避免转码时把 Web 线程饿死；
+        // Windows 本地开发没有 nice，直接执行原命令。
+        List<String> effectiveCommand = withNice(command);
         Path logFile = Files.createTempFile(
                 "videonest-ffmpeg-" + UUID.randomUUID(),
                 ".log"
         );
         // 创建操作系统进程，执行ffmpeg命令，stderr合并stdout，输出重定向到日志文件
-        Process process = new ProcessBuilder(command)
+        Process process = new ProcessBuilder(effectiveCommand)
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
                 .start();
@@ -484,7 +498,7 @@ public class VideoProcessMessageConsumer {
         if (process.exitValue() != 0) {
             String output = Files.readString(logFile, StandardCharsets.UTF_8);
             // 数据库只保存摘要，完整命令和日志保留在服务端，便于定位具体素材问题。
-            log.error("FFmpeg 执行失败，命令：{}，完整输出：{}", command, output);
+            log.error("FFmpeg 执行失败，命令：{}，完整输出：{}", effectiveCommand, output);
             int start = Math.max(0, output.length() - 1600);
             throw new VideoProcessingException(
                     "FFMPEG_EXIT",

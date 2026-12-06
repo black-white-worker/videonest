@@ -50,6 +50,31 @@ public interface VideoMapper extends BaseMapper<Video> {
     int increaseViewCounts(@Param("deltas") Map<Long, Long> deltas);
 
     /**
+     * 批量把 Redis 里累积的点赞增量刷进数据库。
+     * @param deltas key=videoId，value=本次落库增量（可正可负）
+     * @return 受影响行数
+     */
+    int increaseLikeCounts(@Param("deltas") Map<Long, Long> deltas);
+
+    /**
+     * 每日对账：按 id 游标分批取视频主键。
+     * @param afterId 上一批最后一个 id，首批传 0
+     * @param limit 批大小
+     * @return 视频 id 列表
+     */
+    List<Long> selectVideoIdsForLikeReconcile(
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit
+    );
+
+    /**
+     * 每日对账：按点赞中间表重算单条视频的 like_count。
+     * @param videoId 视频 id
+     * @return 受影响行数
+     */
+    int reconcileLikeCount(@Param("videoId") Long videoId);
+
+    /**
      * 根据视频id查询【已发布视频详情】，多表联查返回VideoDetailVO
      * @param videoId 视频主键
      * @return VideoDetailVO 播放页详情对象

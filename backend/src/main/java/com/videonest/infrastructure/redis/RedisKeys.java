@@ -138,6 +138,18 @@ public final class RedisKeys {
     public static final String VIDEO_VIEW_DIRTY_KEY =
             "videonest:video:view:dirty";
 
+    /** 点赞增量：videonest:video:like:delta:{videoId}，由 Redis 计数异步落库。 */
+    public static final String VIDEO_LIKE_DELTA_PREFIX =
+            "videonest:video:like:delta:";
+
+    /** 点赞待刷库的视频集合；每轮刷库按成员取增量。 */
+    public static final String VIDEO_LIKE_DIRTY_KEY =
+            "videonest:video:like:dirty";
+
+    /** 单实例启动租约；由 RenewableRedisLock 持有并续期。 */
+    public static final String INSTANCE_LEASE =
+            "videonest:instance:lease";
+
     public static final String VIDEO_PROCESS_LOCK_PREFIX =
             "videonest:lock:video-process:";
 
@@ -171,6 +183,10 @@ public final class RedisKeys {
 
     public static String videoViewDelta(Long videoId) {
         return VIDEO_VIEW_DELTA_PREFIX + videoId;
+    }
+
+    public static String videoLikeDelta(Long videoId) {
+        return VIDEO_LIKE_DELTA_PREFIX + videoId;
     }
 
     public static String videoDetailLock(Long videoId) {

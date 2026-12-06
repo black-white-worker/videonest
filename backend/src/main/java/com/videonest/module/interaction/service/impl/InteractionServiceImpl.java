@@ -7,6 +7,7 @@ import com.videonest.module.interaction.entity.VideoLike;
 import com.videonest.module.interaction.mapper.VideoFavoriteMapper;
 import com.videonest.module.interaction.mapper.VideoLikeMapper;
 import com.videonest.module.interaction.service.InteractionService;
+import com.videonest.module.interaction.service.LikeCountService;
 import com.videonest.module.interaction.vo.InteractionStatusVO;
 import com.videonest.module.notification.event.NotificationDomainEvent;
 import com.videonest.module.notification.event.NotificationEvent;
@@ -17,6 +18,7 @@ import com.videonest.module.video.vo.VideoDetailVO;
 import com.videonest.security.LoginUser;
 import com.videonest.security.SecurityUtils;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -54,6 +56,14 @@ public class InteractionServiceImpl implements InteractionService {
     private final HotRankService hotRankService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final LikeCountService likeCountService;
+
+    /**
+     * 点赞计数异步开关：false 时仍是“事务内更新 video.like_count”，
+     * true 时只写 Redis，由后台任务按增量批量落库。默认关闭，便于灰度与一键回退。
+     */
+    @Value("${like.count.async:false}")
+    private boolean likeCountAsync;
 
     public InteractionServiceImpl(
             VideoMapper videoMapper,
@@ -61,7 +71,8 @@ public class InteractionServiceImpl implements InteractionService {
             VideoFavoriteMapper videoFavoriteMapper,
             HotRankService hotRankService,
             RedisTemplate<String, Object> redisTemplate,
-            ApplicationEventPublisher eventPublisher
+            ApplicationEventPublisher eventPublisher,
+            LikeCountService likeCountService
     ) {
         this.videoMapper = videoMapper;
         this.videoLikeMapper = videoLikeMapper;
@@ -69,6 +80,7 @@ public class InteractionServiceImpl implements InteractionService {
         this.hotRankService = hotRankService;
         this.redisTemplate = redisTemplate;
         this.eventPublisher = eventPublisher;
+        this.likeCountService = likeCountService;
     }
 
     /**
@@ -89,12 +101,14 @@ public class InteractionServiceImpl implements InteractionService {
 
         Long likeCount = getCount(
                 RedisKeys.videoLikeCount(videoId),
-                video.getLikeCount()
+                video.getLikeCount(),
+                true
         );
 
         Long favoriteCount = getCount(
                 RedisKeys.videoFavoriteCount(videoId),
-                video.getFavoriteCount()
+                video.getFavoriteCount(),
+                false
         );
 
         return new InteractionStatusVO(
@@ -129,12 +143,18 @@ public class InteractionServiceImpl implements InteractionService {
             return;
         }
 
-        videoMapper.changeLikeCount(videoId, 1);
-        Long likeCount = likeCountOf(videoId);
+        Long likeCount;
+        if (likeCountAsync) {
+            // 异步路径：事务内只留 insert，计数写 Redis，video 行不再加锁。
+            likeCount = likeCountService.applyLikeDelta(videoId, 1);
+        } else {
+            videoMapper.changeLikeCount(videoId, 1);
+            likeCount = likeCountOf(videoId);
+        }
 
         Long userId = currentUser.userId();
         runAfterCommit(() -> {
-            refreshLikeCache(videoId, userId, true, likeCount);
+            refreshLikeCache(videoId, userId, true, likeCount, likeCountAsync);
             updateDetailLikeCount(videoId, likeCount);
             hotRankService.addLikeScore(videoId);
             publishNotification(video, userId, "LIKE", "点赞了你的视频");
@@ -162,13 +182,18 @@ public class InteractionServiceImpl implements InteractionService {
             return;
         }
 
-        // video主表点赞数量 -1
-        videoMapper.changeLikeCount(videoId, -1);
-        Long likeCount = likeCountOf(videoId);
+        Long likeCount;
+        if (likeCountAsync) {
+            // 取消点赞与点赞对称：只动 Redis 计数和增量，数据库由刷库任务统一落。
+            likeCount = likeCountService.applyLikeDelta(videoId, -1);
+        } else {
+            videoMapper.changeLikeCount(videoId, -1);
+            likeCount = likeCountOf(videoId);
+        }
 
         Long userId = currentUser.userId();
         runAfterCommit(() -> {
-            refreshLikeCache(videoId, userId, false, likeCount);
+            refreshLikeCache(videoId, userId, false, likeCount, likeCountAsync);
             updateDetailLikeCount(videoId, likeCount);
         });
         log.info("取消视频点赞成功，videoId={}，userId={}", videoId, userId);
@@ -350,22 +375,31 @@ public class InteractionServiceImpl implements InteractionService {
      * @param databaseCount 数据库查询出来的数值
      * @return 最终统计数量
      */
-    private Long getCount(String key, Long databaseCount) {
+    private Long getCount(String key, Long databaseCount, boolean persistent) {
         Object cachedValue = redisTemplate.opsForValue().get(key);
 
         if (cachedValue instanceof Number count) {
             return count.longValue();
         }
 
-        // 缓存不存在，把数据库值存入Redis。TTL 加 0~300 秒抖动：
-        // 热门视频的计数缓存是同一时刻批量回填的，固定 30 分钟会让它们同一秒集体过期，
-        // 下一波请求全部回表和回写，形成可预测的尖峰。
-        redisTemplate.opsForValue().set(
-                key,
-                databaseCount,
-                30 * 60L + ThreadLocalRandom.current().nextLong(0, 300),
-                TimeUnit.SECONDS
-        );
+        // 必须用 SETNX 而不是 SET：异步计数下 Redis 可能刚被 INCR 过，
+        // 用滞后的数据库值覆盖会直接吞掉最多一个刷库周期的增量。
+        Boolean written = persistent
+                ? redisTemplate.opsForValue().setIfAbsent(key, databaseCount)
+                : redisTemplate.opsForValue().setIfAbsent(
+                        key,
+                        databaseCount,
+                        30 * 60L + ThreadLocalRandom.current().nextLong(0, 300),
+                        TimeUnit.SECONDS
+                );
+
+        if (!Boolean.TRUE.equals(written)) {
+            // 并发下别的线程已经写入，重新读一次，避免返回过期数据库值。
+            Object latest = redisTemplate.opsForValue().get(key);
+            if (latest instanceof Number count) {
+                return count.longValue();
+            }
+        }
 
         return databaseCount;
     }
@@ -381,7 +415,8 @@ public class InteractionServiceImpl implements InteractionService {
             Long videoId,
             Long userId,
             boolean liked,
-            Long likeCount
+            Long likeCount,
+            boolean countManagedByRedis
     ) {
         // 刷新当前用户该视频点赞状态缓存，12小时过期
         redisTemplate.opsForValue().set(
@@ -391,13 +426,17 @@ public class InteractionServiceImpl implements InteractionService {
                 TimeUnit.HOURS
         );
 
-        // 刷新视频全局点赞总数量缓存，30分钟过期
-        redisTemplate.opsForValue().set(
-                RedisKeys.videoLikeCount(videoId),
-                likeCount,
-                30,
-                TimeUnit.MINUTES
-        );
+        // 异步模式下 Redis 计数已是权威值，绝不能再写绝对值：
+        // 两个并发请求各自拿到总数后回写，会把后到的增量覆盖掉。
+        if (!countManagedByRedis) {
+            // 刷新视频全局点赞总数量缓存，30分钟过期
+            redisTemplate.opsForValue().set(
+                    RedisKeys.videoLikeCount(videoId),
+                    likeCount,
+                    30,
+                    TimeUnit.MINUTES
+            );
+        }
     }
 
     /**

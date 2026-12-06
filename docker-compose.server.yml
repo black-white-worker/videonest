@@ -1,6 +1,6 @@
 # =====================================================================
 # videonest 应用层（服务器版）
-# 中间件复用 lp-infra：MySQL / Redis(db1) / MinIO；RabbitMQ 只有本项目用，留在本文件里
+# 中间件复用 /opt/apps/infra：MySQL / Redis(db1) / MinIO；RabbitMQ 只有本项目用，留在本文件里
 #
 # 【产物模式·默认】服务器只 COPY 本机编译好的 jar / dist，不装 Maven/npm，秒级出镜像。
 #   标准做法：本机跑 .\deploy.cmd  （编译 + 上传 + 服务器重建 + 重启 + 健康检查）
@@ -109,14 +109,22 @@ services:
         -XX:ReservedCodeCacheSize=64m
         -Xss512k
         -XX:+ExitOnOutOfMemoryError
-      # 演示档配额：优先级最高，所以不给到共享方案当初砍出来的 8 连接，
-      # 而是回抬到能撑住 100 并发读的水平（压测档见 docker-compose.bench.yml）。
-      DB_POOL_MAX_SIZE: "16"
+      # 连接与线程不再按"单机独占"给：这台 2 核 1.87G 上 MySQL 的 max_connections=120
+      # 要和 learningplatform 分。Hikari 16 条常驻 + Tomcat 100 会让 MySQL 在内存悬崖上
+      # 先 OOM 再拒绝建连（11-07 压测里报错瞬间 total 只有 5，就是连 DNS 都解析不动了）。
+      # 收成 10 条 + 800ms 快速失败，让请求早点拿到 503 而不是把线程全堆在等连接上。
+      DB_POOL_MAX_SIZE: "10"
       DB_POOL_MIN_IDLE: "4"
-      TOMCAT_MAX_THREADS: "100"
+      DB_CONNECTION_TIMEOUT_MS: "800"
+      TOMCAT_MAX_THREADS: "80"
       TOMCAT_MIN_SPARE_THREADS: "10"
-      TOMCAT_ACCEPT_COUNT: "150"
-      TOMCAT_MAX_CONNECTIONS: "800"
+      TOMCAT_ACCEPT_COUNT: "40"
+      TOMCAT_MAX_CONNECTIONS: "400"
+      # 单实例租约：占不到 Redis 租约就退出，避免两份进程同时消费转码消息。
+      APP_SINGLE_INSTANCE_ENABLED: "true"
+      # 点赞计数走 Redis + 批量落库，事务内不再 update video 行。
+      LIKE_COUNT_ASYNC: "true"
+      LIKE_COUNT_FLUSH_DELAY_MS: "5000"
       REDIS_POOL_MAX_ACTIVE: "16"
       REDIS_POOL_MAX_IDLE: "8"
       REDIS_POOL_MIN_IDLE: "4"
@@ -197,4 +205,4 @@ networks:
   default:
   shared:
     external: true
-    name: lp-shared
+    name: infra-shared

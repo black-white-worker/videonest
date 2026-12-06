@@ -208,7 +208,7 @@ if [ "$MODE" = "build" ]; then
 fi
 
 # ---- 4) 重启 + 健康检查 ----
-# 共享中间件不在这个 compose 里（lp-infra），先确认它活着，否则后端必然
+# 共享中间件不在这个 compose 里（/opt/apps/infra），先确认它活着，否则后端必然
 # UnknownHostException: mysql，然后整个 up 会被 "dependency failed to start" 打断。
 if ! docker ps --format '{{.Names}}' | grep -qx 'infra-mysql'; then
   echo
