@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import AdminShell from '../components/AdminShell.vue'
 import { getPendingVideos, reviewVideo, type AdminVideoReview } from '../api/admin'
+import { requireAdmin } from '../utils/session-guard'
 
 const router = useRouter()
 
@@ -15,39 +16,10 @@ const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 
-function getCurrentUser() {
-  const userInfo = localStorage.getItem('userInfo')
-
-  if (!userInfo) {
-    return null
-  }
-
-  try {
-    return JSON.parse(userInfo) as {
-      nickname: string
-      role: 'USER' | 'ADMIN'
-    }
-  } catch {
-    return null
-  }
-}
-
 function checkAdmin() {
-  const user = getCurrentUser()
-
-  if (!localStorage.getItem('token')) {
-    ElMessage.warning('请先登录')
-    router.replace('/login')
-    return false
-  }
-
-  if (user?.role !== 'ADMIN') {
-    ElMessage.error('没有管理员权限')
-    router.replace('/')
-    return false
-  }
-
-  return true
+  // 登录态与角色统一由 utils/auth 判断（token 只在内存里，localStorage 没有该键），
+  // 路由守卫也会做同样的校验，这里兜底处理会话在页面停留期间失效的情况。
+  return requireAdmin(router, '没有管理员权限')
 }
 
 async function loadVideos() {

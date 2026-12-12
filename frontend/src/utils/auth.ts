@@ -56,9 +56,27 @@ export function setAccessToken(token: string | null) {
   accessToken = token
 }
 
-/** 路由守卫用：内存里有 token，或者本地留有“上次登录过”的提示（可尝试续期）。 */
+/**
+ * 路由守卫用：内存里有 token，或者本地留有“上次登录过”的提示（可尝试续期）。
+ *
+ * 注意：token 只存在内存里，**不存在 localStorage**。
+ * 页面/守卫判断登录态一律用这个函数（或下面的 isAuthenticated），
+ * 不要再去读 localStorage.getItem('token')——那个键永远为空，
+ * 会把手动导航当成“未登录”直接弹回登录页。
+ */
 export function hasValidSession(): boolean {
   return Boolean(getAccessToken()) || localStorage.getItem(SESSION_HINT) === '1'
+}
+
+/** 语义化别名：当前是否处于登录态（内存 token 有效，或可凭 refresh Cookie 续期）。 */
+export function isAuthenticated(): boolean {
+  return hasValidSession()
+}
+
+/** 当前登录用户是否为管理员；未登录或角色不是 ADMIN 时为 false。 */
+export function isAdmin(): boolean {
+  if (!hasValidSession()) return false
+  return getStoredUser()?.role === 'ADMIN'
 }
 
 export function clearSession() {

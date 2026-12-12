@@ -229,6 +229,11 @@ npm run dev
 
 开发前端默认监听 `http://127.0.0.1:5173`，并将 `/api` 代理到后端。
 
+> 登录态说明：access token 只存在内存里，刷新后由 HttpOnly 的 refresh Cookie 换回，
+> localStorage 里没有 `token` 键。页面判断是否登录请统一用 `utils/auth.ts` 的
+> `isAuthenticated()` / `isAdmin()`（或 `utils/session-guard.ts` 的 `requireLogin` / `requireAdmin`），
+> 受保护路由由 `router/guard.ts` 依据 `meta.requiresAuth` / `meta.requiresAdmin` 统一拦截。
+
 ## 常用命令
 
 ```powershell
@@ -240,6 +245,9 @@ mvn package
 # 前端构建
 cd ../frontend
 npm run build
+
+# 前端单元测试（vitest：会话守卫、路由权限、消息中心 / 管理后台回归用例）
+npm test
 
 # 构建全部容器镜像
 cd ..

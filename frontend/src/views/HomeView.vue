@@ -12,7 +12,7 @@ import {
 import { getUnreadNotificationCount } from '../api/notification'
 import { logout as apiLogout } from '../api/auth'
 import SiteHeader from '../components/SiteHeader.vue'
-import { clearSession, getStoredUser } from '../utils/auth'
+import { clearSession, getStoredUser, isAuthenticated } from '../utils/auth'
 
 const router = useRouter()
 const categories = ref<VideoCategory[]>([])
@@ -187,7 +187,8 @@ function handleUserCommand(command: string) {
   router.push(command)
 }
 async function loadUnreadNotificationCount() {
-  if (!localStorage.getItem('token')) return
+  // 未登录不必请求；登录态以内存 token / 续期 Cookie 为准，localStorage 里没有 token
+  if (!isAuthenticated()) return
   try {
     unreadNotificationCount.value = await getUnreadNotificationCount()
   } catch {

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import AdminShell from '../components/AdminShell.vue'
+import { requireAdmin } from '../utils/session-guard'
 import { getDeletedVideos, purgeDeletedVideo, type DeletedVideo } from '../api/admin'
 
 const router = useRouter()
@@ -13,15 +14,8 @@ const page = ref(1)
 const size = ref(10)
 const total = ref(0)
 
-function isAdmin() {
-  try {
-    const user = JSON.parse(localStorage.getItem('userInfo') || '{}') as {
-      role?: string
-    }
-    return Boolean(localStorage.getItem('token')) && user.role === 'ADMIN'
-  } catch {
-    return false
-  }
+function ensureAdmin() {
+  return requireAdmin(router, '没有管理员权限')
 }
 
 async function loadVideos() {
@@ -65,11 +59,7 @@ function formatDate(value?: string) {
 }
 
 onMounted(() => {
-  if (!isAdmin()) {
-    ElMessage.error('没有管理员权限')
-    router.replace('/')
-    return
-  }
+  if (!ensureAdmin()) return
   loadVideos()
 })
 </script>

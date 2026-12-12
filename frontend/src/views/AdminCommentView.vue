@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import AdminShell from '../components/AdminShell.vue'
+import { requireAdmin } from '../utils/session-guard'
 import {
   deleteAdminComment,
   getAdminComments,
@@ -20,15 +21,7 @@ const size = ref(20)
 const total = ref(0)
 
 function ensureAdmin() {
-  try {
-    const user = JSON.parse(localStorage.getItem('userInfo') || '{}')
-    if (!localStorage.getItem('token') || user.role !== 'ADMIN') throw new Error()
-    return true
-  } catch {
-    ElMessage.error('仅管理员可管理评论')
-    router.replace('/login')
-    return false
-  }
+  return requireAdmin(router, '仅管理员可管理评论')
 }
 
 async function loadComments() {

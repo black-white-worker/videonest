@@ -10,6 +10,7 @@ import {
   type NotificationItem
 } from '../api/notification'
 import SiteHeader from '../components/SiteHeader.vue'
+import { requireLogin } from '../utils/session-guard'
 
 const router = useRouter()
 const notifications = ref<NotificationItem[]>([])
@@ -20,11 +21,8 @@ const total = ref(0)
 
 const unreadCount = computed(() => notifications.value.filter((item) => item.isRead === 0).length)
 
-function requireLogin() {
-  if (localStorage.getItem('token')) return true
-  ElMessage.warning('请先登录')
-  router.replace('/login')
-  return false
+function ensureLoggedIn() {
+  return requireLogin(router, '请先登录')
 }
 
 function getTypeText(item: NotificationItem) {
@@ -128,7 +126,7 @@ function changePage(value: number) {
 }
 
 onMounted(() => {
-  if (requireLogin()) loadNotifications()
+  if (ensureLoggedIn()) loadNotifications()
 })
 </script>
 

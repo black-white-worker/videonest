@@ -19,6 +19,8 @@ import {
 } from '../api/video'
 import { followUser, getFollowStatus, unfollowUser } from '../api/follow'
 import SiteHeader from '../components/SiteHeader.vue'
+import { isAuthenticated } from '../utils/auth'
+import { requireLogin } from '../utils/session-guard'
 
 const route = useRoute()
 const router = useRouter()
@@ -371,13 +373,13 @@ function isMyVideo(): boolean {
 }
 
 async function loadFollowStatus() {
-  if (!video.value || !localStorage.getItem('token') || isMyVideo()) return
+  if (!video.value || !isAuthenticated() || isMyVideo()) return
   const status = await getFollowStatus(video.value.authorId)
   followed.value = status.followed
 }
 
 async function toggleFollow() {
-  if (!video.value || !requireLogin() || isMyVideo()) return
+  if (!video.value || !ensureLogin() || isMyVideo()) return
 
   try {
     followLoading.value = true
@@ -410,7 +412,7 @@ async function loadComments(videoId: number) {
 }
 
 async function loadInteractionStatus(videoId: number) {
-  if (!localStorage.getItem('token')) {
+  if (!isAuthenticated()) {
     return
   }
 
@@ -424,18 +426,13 @@ async function loadInteractionStatus(videoId: number) {
   }
 }
 
-function requireLogin(): boolean {
-  if (localStorage.getItem('token')) {
-    return true
-  }
-
-  ElMessage.warning('请先登录后再操作')
-  router.push('/login')
-  return false
+function ensureLogin(): boolean {
+  // 统一用会话工具判断：access token 只在内存里，localStorage 中没有 token 键
+  return requireLogin(router, '请先登录后再操作')
 }
 
 async function toggleLike() {
-  if (!video.value || !requireLogin()) {
+  if (!video.value || !ensureLogin()) {
     return
   }
 
@@ -458,7 +455,7 @@ async function toggleLike() {
 }
 
 async function toggleFavorite() {
-  if (!video.value || !requireLogin()) {
+  if (!video.value || !ensureLogin()) {
     return
   }
 
@@ -481,7 +478,7 @@ async function toggleFavorite() {
 }
 
 async function submitComment() {
-  if (!video.value || !requireLogin()) {
+  if (!video.value || !ensureLogin()) {
     return
   }
 
@@ -508,7 +505,7 @@ async function submitComment() {
 }
 
 async function removeComment(commentId: string, rootComment?: VideoComment) {
-  if (!video.value || !requireLogin()) {
+  if (!video.value || !ensureLogin()) {
     return
   }
 
@@ -551,7 +548,7 @@ async function toggleReplies(comment: VideoComment) {
 }
 
 async function submitReply(comment: VideoComment) {
-  if (!video.value || !requireLogin()) return
+  if (!video.value || !ensureLogin()) return
   const content = (replyContents.value[comment.id] || '').trim()
   if (!content) return ElMessage.warning('请输入回复内容')
   try {
