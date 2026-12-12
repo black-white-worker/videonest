@@ -33,6 +33,9 @@ pnpm-debug.log*
 
 # ---------- IDE：IntelliJ IDEA ----------
 .idea/
+
+# 本地助手工作区（会话记忆等），不入库
+.workbuddy/
 *.iml
 *.iws
 *.ipr

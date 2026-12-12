@@ -11,7 +11,7 @@ import {
 } from '../api/creator-video'
 import { getCategories, type VideoCategory } from '../api/video'
 import SiteHeader from '../components/SiteHeader.vue'
-import { hasValidSession } from '../utils/auth'
+import { requireLogin } from '../utils/session-guard'
 
 const router = useRouter()
 const formRef = ref<FormInstance>()
@@ -59,13 +59,8 @@ const durationText = computed(() => {
 })
 
 function ensureLoggedIn() {
-  if (hasValidSession()) {
-    return true
-  }
-
-  ElMessage.warning('请先登录后再投稿')
-  router.replace('/login')
-  return false
+  // 登录态统一走 utils/auth（token 只在内存里），并带上 redirect 方便登录后回跳
+  return requireLogin(router, '请先登录后再投稿')
 }
 
 async function loadCategories() {

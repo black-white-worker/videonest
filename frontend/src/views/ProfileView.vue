@@ -17,7 +17,8 @@ import { getMyFollowers, getMyFollowing, unfollowUser, type FollowUser } from '.
 import { requestPasswordReset } from '../api/admin'
 import { logout as apiLogout } from '../api/auth'
 import SiteHeader from '../components/SiteHeader.vue'
-import { clearSession, hasValidSession } from '../utils/auth'
+import { clearSession } from '../utils/auth'
+import { requireLogin } from '../utils/session-guard'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,13 +117,8 @@ const editRules: FormRules = {
 }
 
 function ensureLoggedIn() {
-  if (hasValidSession()) {
-    return true
-  }
-
-  ElMessage.warning('请先登录')
-  router.replace('/login')
-  return false
+  // 登录态统一走 utils/auth（token 只在内存里），并带上 redirect 方便登录后回跳
+  return requireLogin(router, '请先登录')
 }
 
 async function loadProfile() {
